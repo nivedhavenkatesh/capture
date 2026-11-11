@@ -1,0 +1,9 @@
+build/
+.test-fixture/
+__pycache__/
+.venv/
+*.pyc
+.DS_Store
+hosting/wrangler.toml
+hosting/.dev.vars
+.claude/

@@ -1,0 +1,19 @@
+[project]
+name = "feedback-gen"
+version = "0.1.0"
+description = "Turns a Feedback Capture recording into an annotated feedback doc"
+requires-python = ">=3.12"
+dependencies = [
+    "av>=19.0.2",
+    "mlx-whisper>=0.4.3",
+    "numpy>=2.5.4",
+    "pillow>=13.0.0",
+]
+
+[project.scripts]
+feedback-gen = "feedback_gen:main"
+feedback-share = "feedback_gen.share:main"
+
+[build-system]
+requires = ["uv_build>=0.10.2,<0.11.0"]
+build-backend = "uv_build"

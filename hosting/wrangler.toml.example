@@ -1,0 +1,17 @@
+# Copied to wrangler.toml (and filled in) by deploy.sh on first run. Each person deploys their own copy.
+name = "feedback-capture"
+main = "src/index.js"
+compatibility_date = "2026-10-01"
+workers_dev = true
+
+[[kv_namespaces]]
+binding = "DOCS"
+id = "KV_NAMESPACE_ID"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "feedback-capture-comments"
+database_id = "D1_DATABASE_ID"
+
+[observability]
+enabled = true
