@@ -147,7 +147,7 @@ def _render_shots(session: Path, shots: list[Shot], crop_top: int = 0, crop_bott
 
 
 def run(session: Path, use_ai: bool = True, retranscribe: bool = False, model: str | None = None,
-        from_json: bool = False, refresh_share: bool = True) -> None:
+        from_json: bool = False, refresh_share: bool = True, ai: str | None = None) -> None:
     started = time.time()
     info = json.loads((session / "session.json").read_text())
     events = json.loads((session / "events.json").read_text()) if (session / "events.json").exists() else []
@@ -166,10 +166,10 @@ def run(session: Path, use_ai: bool = True, retranscribe: bool = False, model: s
         doc = json.loads((session / "feedback.json").read_text())
     elif use_ai and (segments or shots):
         try:
-            doc = compose.with_claude(session, info, segments, shots, model=model,
+            doc = compose.write(session, info, segments, shots, model=model, ai=ai,
                                      copies=[{"t": e["t"], "url": e["url"]} for e in events if e.get("type") == "copy" and e.get("url")])
         except Exception as e:  # noqa: BLE001 — never lose a session because the AI step failed
-            print(f"Claude write-up failed, falling back to per-click doc: {e}", flush=True)
+            print(f"AI write-up failed, falling back to a simpler doc: {e}", flush=True)
     if doc is None:
         doc = compose.without_ai(segments, shots)
 

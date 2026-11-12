@@ -20,8 +20,11 @@ Everything stays on your Mac unless you create a share link.
 
 - An Apple Silicon Mac on macOS 15 or later, with the Xcode Command Line Tools (`xcode-select --install`)
 - [uv](https://docs.astral.sh/uv/) (Python tooling): `curl -LsSf https://astral.sh/uv/install.sh | sh`
-- The [Claude Code](https://claude.com/claude-code) CLI, logged in (`claude auth login`). It writes the doc
-  from your transcript and screenshots using your Claude subscription. Without it you still get a simpler doc.
+- Optional but recommended: an AI CLI to write the doc from your transcript and screenshots, using your own
+  subscription. Either [Claude Code](https://claude.com/claude-code) (`claude`, logged in) or
+  [Codex](https://github.com/openai/codex) (`codex`, logged in). If both are installed, Claude Code is used;
+  set `FEEDBACK_AI=codex` (or pass `--ai codex`) to pick Codex. With neither, you still get a simpler doc
+  built straight from the transcript and markers.
 - Optional, for share links: a free Cloudflare account and Node.js (for `npx wrangler`)
 
 ## Install
@@ -43,9 +46,13 @@ macOS asks once for each:
 2. **Microphone**
 3. **Documents folder** (sessions are saved in `~/Documents/Feedback`)
 4. **Automation → your browser** (optional: lets it read the current tab's URL)
-5. **Paste from other apps** (optional: lets it notice links you copy while recording)
+5. **Paste from Other Apps** (optional, off by default). To include links you copy while recording, use the menu
+   bar's **Include Copied Links** and set FeedbackCapture to *Allow*. Until then the app never reads your
+   clipboard, so you don't get a paste alert every time you copy something.
 
-The app is signed ad hoc, so macOS forgets the Screen Recording permission after each rebuild. To keep
+After that it shouldn't ask again, except for macOS's own monthly "continue to allow screen recording?"
+reminder, which every screen recorder gets. The app is signed ad hoc, so macOS forgets the Screen Recording
+permission after each rebuild. To keep
 permissions across rebuilds, run `./scripts/setup-signing.sh` once. It creates a local self-signed code-signing
 certificate in your login keychain.
 
@@ -112,7 +119,7 @@ uv run --project generator python scripts/make_test_session.py <raw_pngs> <out> 
   `swiftc` directly; `scripts/build-app.sh` also works around a duplicate `module.modulemap` that some
   Command Line Tools installs ship with.
 - `generator/`: Python (uv). `transcribe.py` → `pipeline.py` (picks screenshots) → `compose.py` (the
-  Claude prompt: edit it to change what the doc says) → `render.py` (HTML/Markdown) → `share.py`.
+  AI prompt: edit it to change what the doc says) → `render.py` (HTML/Markdown) → `share.py`.
 - `hosting/`: the share-link host (Cloudflare Worker, with KV for docs and D1 for comments).
 - `scripts/make_icon.py` draws the app icon and the browser-tab icon.
 

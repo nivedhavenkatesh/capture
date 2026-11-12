@@ -343,6 +343,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func quit() { NSApp.terminate(nil) }
 
+    /// Copied links need "Paste from Other Apps" set to Allow; otherwise macOS would alert on every copy.
+    /// The app only appears in that Settings list after it has asked once, so ask once here, on request.
+    @objc private func copiedLinksSetup() {
+        NSApp.activate(ignoringOtherApps: true)
+        if #available(macOS 15.4, *), NSPasteboard.general.accessBehavior == .default {
+            _ = NSPasteboard.general.string(forType: .string)   // one system alert: click Allow
+        }
+        let on = EventTracker.canReadClipboard
+        let a = NSAlert()
+        a.icon = NSApp.applicationIconImage
+        a.messageText = on ? "Copied links are on" : "Include links you copy while recording"
+        a.informativeText = on
+            ? "Links (http/https only) you copy while recording are added to the doc. To turn this off, set FeedbackCapture to Ask or Deny in System Settings → Privacy & Security → Paste from Other Apps."
+            : "In System Settings → Privacy & Security → Paste from Other Apps, set FeedbackCapture to Allow. Until then the app never reads your clipboard, so you won't see paste alerts."
+        a.addButton(withTitle: on ? "OK" : "Open Settings")
+        if !on { a.addButton(withTitle: "Cancel") }
+        if a.runModal() == .alertFirstButtonReturn, !on {
+            NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Pasteboard")!)
+        }
+        refreshUI()
+    }
+
     private func latestSessionOnDisk() -> URL? {
         let items = (try? FileManager.default.contentsOfDirectory(at: Session.rootDir, includingPropertiesForKeys: nil)) ?? []
         return items.filter { $0.hasDirectoryPath }.sorted { $0.lastPathComponent > $1.lastPathComponent }.first
@@ -404,6 +426,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                           enabled: state == .idle && !sharing))
         if shared { menu.addItem(item("Stop Sharing Last Doc", #selector(stopSharingLast), enabled: state == .idle && !sharing)) }
         menu.addItem(item("Open Feedback Folder", #selector(openFolder)))
+        let links = item("Include Copied Links", #selector(copiedLinksSetup))
+        links.state = EventTracker.canReadClipboard ? .on : .off
+        menu.addItem(links)
         menu.addItem(.separator())
         menu.addItem(item("Quit", #selector(quit)))
         return menu

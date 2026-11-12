@@ -98,11 +98,19 @@ final class EventTracker {
         }
     }
 
+    /// True when macOS lets the app read the clipboard silently ("Paste from Other Apps" set to Allow).
+    /// Anything else would show a system alert on every read, so copied links are skipped instead.
+    static var canReadClipboard: Bool {
+        if #available(macOS 15.4, *) { return NSPasteboard.general.accessBehavior == .alwaysAllow }
+        return true
+    }
+
     /// Links you copy while recording (only http/https URLs; any other clipboard content is ignored, never stored).
     private func checkClipboard() {
         let pb = NSPasteboard.general
-        guard pb.changeCount != pasteboardCount else { return }
+        guard pb.changeCount != pasteboardCount else { return }   // reading changeCount never prompts
         pasteboardCount = pb.changeCount
+        guard Self.canReadClipboard else { return }
         guard let raw = pb.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines),
               raw.count < 2000, !raw.contains(where: { $0.isWhitespace }),
               let comps = URLComponents(string: raw), ["http", "https"].contains(comps.scheme?.lowercased() ?? ""),

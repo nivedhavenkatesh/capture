@@ -1,4 +1,4 @@
-"""Turn the timeline into structured feedback items, with Claude (via the `claude` CLI) or without."""
+"""Turn the timeline into structured feedback items with an AI CLI (Claude Code or Codex), or without one."""
 
 import json
 import os
@@ -81,8 +81,63 @@ def _extract_json(text: str) -> dict:
         text = fence.group(1)
     start, end = text.find("{"), text.rfind("}")
     if start == -1 or end == -1:
-        raise ValueError("No JSON object in Claude's reply")
+        raise ValueError("No JSON object in the AI reply")
     return json.loads(text[start:end + 1])
+
+
+def engine(preferred: str | None = None) -> str | None:
+    """Which AI CLI writes the doc: FEEDBACK_AI / --ai if set, else Claude Code, else Codex."""
+    choice = (preferred or os.environ.get("FEEDBACK_AI") or "").strip().lower()
+    if choice:
+        return choice if choice in ("claude", "codex") and shutil.which(choice) else None
+    return next((c for c in ("claude", "codex") if shutil.which(c)), None)
+
+
+def _finish(text: str, shots: "list[Shot]") -> dict:
+    doc = _extract_json(text)
+    valid = {s.id for s in shots}
+    for item in doc.get("items", []):
+        item["images"] = [i for i in item.get("images", []) if i in valid]
+    return doc
+
+
+def write(session: Path, info: dict, segments: list[dict], shots: "list[Shot]", model: str | None = None,
+          copies: list[dict] | None = None, ai: str | None = None) -> dict:
+    which = engine(ai)
+    if which == "claude":
+        return with_claude(session, info, segments, shots, model=model, copies=copies)
+    if which == "codex":
+        return with_codex(session, info, segments, shots, model=model, copies=copies)
+    raise RuntimeError(f"no AI CLI found ({ai or os.environ.get('FEEDBACK_AI') or 'claude or codex'} not on PATH)")
+
+
+def with_codex(session: Path, info: dict, segments: list[dict], shots: "list[Shot]", model: str | None = None,
+               copies: list[dict] | None = None) -> dict:
+    """Same prompt through the Codex CLI (`codex exec`): screenshots are attached as images, read-only sandbox."""
+    codex = shutil.which("codex")
+    if not codex:
+        raise RuntimeError("`codex` CLI not found on PATH")
+    attached = [s for s in shots if (session / s.doc_path).exists()]
+    order = ", ".join(f"image {n} = {s.id}" for n, s in enumerate(attached, 1))
+    prompt = PROMPT.format(timeline=build_timeline(segments, shots, copies)).replace(
+        "Screenshot files are in this folder: open them with the Read tool\n(look at every screenshot whose moment carries feedback; you can skip ones during pure navigation).",
+        f"The screenshots are attached as images, in this order: {order}.\nLook at every screenshot whose moment carries feedback.")
+    (session / "prompt.txt").write_text(prompt)
+    reply = session / "ai-reply.txt"
+    reply.unlink(missing_ok=True)
+    cmd = [codex, "exec", "--skip-git-repo-check", "--sandbox", "read-only", "-C", str(session)]
+    for s in attached:
+        cmd += ["--image", str(session / s.doc_path)]
+    if model:
+        cmd += ["--model", model]
+    # A plain flag after the images so "-" isn't read as one more image; "-" = prompt on stdin.
+    cmd += ["--output-last-message", str(reply), "-"]
+    print("Writing feedback with Codex…", flush=True)
+    proc = subprocess.run(cmd, input=prompt, cwd=session, capture_output=True, text=True, timeout=1200)
+    if proc.returncode != 0:
+        raise RuntimeError(f"codex exited {proc.returncode}: {proc.stderr.strip()[-500:] or proc.stdout[-500:]}")
+    text = reply.read_text() if reply.exists() else proc.stdout
+    return _finish(text, shots)
 
 
 def with_claude(session: Path, info: dict, segments: list[dict], shots: "list[Shot]", model: str | None = None,
@@ -106,11 +161,7 @@ def with_claude(session: Path, info: dict, segments: list[dict], shots: "list[Sh
     envelope = json.loads(proc.stdout)
     if envelope.get("is_error"):
         raise RuntimeError(f"claude error: {envelope.get('result')}")
-    doc = _extract_json(envelope.get("result", ""))
-    valid = {s.id for s in shots}
-    for item in doc.get("items", []):
-        item["images"] = [i for i in item.get("images", []) if i in valid]
-    return doc
+    return _finish(envelope.get("result", ""), shots)
 
 
 def without_ai(segments: list[dict], shots: "list[Shot]") -> dict:
