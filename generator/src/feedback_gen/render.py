@@ -143,6 +143,8 @@ def feedback_markdown(doc: dict, shots: "list[Shot]", recorded: datetime, durati
     """The doc without the transcript (what the HTML's Copy / Download buttons export)."""
     items = doc.get("items", [])
     out = [f"# {doc.get('title') or 'Feedback'}", "", f"*{_meta_line(doc, recorded, duration)}*", ""]
+    if doc.get("notice"):
+        out += [f"> **{doc['notice']}**", ""]
     srcs = _split_sources(shots, sources, steps)
     if srcs:
         out += [_sources_md(srcs), ""]
@@ -286,6 +288,7 @@ body.commenting [data-cid]:hover { box-shadow: 0 0 0 2px var(--c-line); backgrou
 .pop .hd .close:hover { color: var(--fg); background: var(--chip); }
 .pop .cm { padding: 8px 10px; border-radius: 8px; background: var(--c-bg); border: 1px solid var(--c-line); margin-bottom: 6px; }
 .pop .txt { white-space: pre-wrap; }
+.notice { margin: 20px 0; padding: 12px 16px; border: 1px solid #f0c36d; border-radius: 10px; background: #fff8e6; color: #5c4300; font-size: 14px; line-height: 1.5; }
 .pop .meta { display: flex; align-items: center; gap: 6px; margin-top: 6px; font-size: 11.5px; color: var(--muted); }
 .pop .meta .sp { flex: 1; }
 .pop .meta button { padding: 3px 7px; font-size: 11.5px; gap: 4px; }
@@ -883,6 +886,8 @@ def html_doc(doc: dict, shots: "list[Shot]", segments: list[dict], recorded: dat
              "<div class='sub'>" + "".join(f"<span class='m'>{ICONS[i]}{html.escape(t)}</span>"
                                            for i, t in _meta_parts(doc, recorded, duration)) + "</div>"
              + (f"<div class='sources'><span class='lbl'>Sources</span>{pages}</div>" if pages else "") + "</div></header>"]
+    if doc.get("notice"):
+        parts.append(f"<p class='notice' role='alert'>{html.escape(doc['notice'])}</p>")
     for n, it in enumerate(items, 1):
         g = f"item-{n}"
         imgs = "".join(_shot(base / by_id[i].doc_path if base else None, by_id[i].doc_path, it.get("title", ""),

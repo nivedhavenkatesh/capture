@@ -39,6 +39,19 @@ def fmt_t(t: float) -> str:
 SAY_SHOT = re.compile(r"\b(take|grab|get|capture)\s+(a\s+|the\s+)?screen\s?shot|\bscreen\s?shot\s+(this|that|here|now)\b", re.I)
 
 
+def said_screenshot_times(segments: list[dict]) -> list[float]:
+    """When you said "take a screenshot", even if the transcript splits the phrase over two segments."""
+    text, spans, last_end = "", [], None
+    for seg in segments:
+        # A separator the pattern can't cross keeps words said far apart from joining up.
+        text += "" if last_end is None else (" " if seg["start"] - last_end <= 2.0 else " | ")
+        text += seg["text"].strip()
+        spans.append((len(text), seg["end"]))
+        last_end = seg["end"]
+    times = [next(end for upto, end in spans if m.end() <= upto) for m in SAY_SHOT.finditer(text)]
+    return sorted(set(times))
+
+
 def _build_shots(session: Path, info: dict, events: list[dict], segments: list[dict]) -> list[Shot]:
     if info.get("screenshotMode") == "markers":
         return _marker_shots(session, info, events, segments)
@@ -86,8 +99,7 @@ def _marker_shots(session: Path, info: dict, events: list[dict], segments: list[
             shots.append(Shot(id="", t=e["t"], kind="marker", src=session / e["screenshot"], px=e.get("px"), py=e.get("py"),
                               app=e.get("app"), title=e.get("windowTitle"), url=e.get("url")))
     offset = float(info.get("videoOffsetSeconds", 0))
-    said = [seg["end"] for seg in segments if SAY_SHOT.search(seg["text"])]
-    said = [t for t in said if not any(abs(t - s.t) < 3 for s in shots)]   # a Marker right then already covers it
+    said = [t for t in said_screenshot_times(segments) if not any(abs(t - s.t) < 3 for s in shots)]   # a Marker right then already covers it
     frames = extract_frames(session / info.get("videoFile", "recording.mov"), [t - offset for t in said], session / "frames")
     for vt, path in frames.items():
         t = vt + offset
@@ -161,7 +173,7 @@ def run(session: Path, use_ai: bool = True, retranscribe: bool = False, model: s
     _render_shots(session, shots, crop_top, crop_bottom)
     print(f"Screenshots: {len(shots)}", flush=True)
 
-    doc = None
+    doc, notice = None, None
     if from_json:
         doc = json.loads((session / "feedback.json").read_text())
     elif use_ai and (segments or shots):
@@ -170,8 +182,11 @@ def run(session: Path, use_ai: bool = True, retranscribe: bool = False, model: s
                                      copies=[{"t": e["t"], "url": e["url"]} for e in events if e.get("type") == "copy" and e.get("url")])
         except Exception as e:  # noqa: BLE001 — never lose a session because the AI step failed
             print(f"AI write-up failed, falling back to a simpler doc: {e}", flush=True)
+            notice = compose.failure_notice(e)
     if doc is None:
         doc = compose.without_ai(segments, shots)
+        if notice:
+            doc["notice"] = notice
 
     _apply_marks(session, shots, doc, crop_top, crop_bottom)
 

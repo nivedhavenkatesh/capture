@@ -140,6 +140,15 @@ def with_codex(session: Path, info: dict, segments: list[dict], shots: "list[Sho
     return _finish(text, shots)
 
 
+def _claude_error(proc: subprocess.CompletedProcess) -> str:
+    """The CLI reports errors in the "result" field of its JSON reply, after a long block of usage numbers."""
+    try:
+        result = json.loads(proc.stdout).get("result")
+    except (ValueError, AttributeError):
+        result = None
+    return str(result or proc.stderr.strip() or proc.stdout)[:500]
+
+
 def with_claude(session: Path, info: dict, segments: list[dict], shots: "list[Shot]", model: str | None = None,
                 copies: list[dict] | None = None) -> dict:
     claude = shutil.which("claude")
@@ -157,27 +166,49 @@ def with_claude(session: Path, info: dict, segments: list[dict], shots: "list[Sh
            if not (k.startswith("CLAUDE") or k.startswith("ANTHROPIC_BASE") or k == "CLAUDECODE")}
     proc = subprocess.run(cmd, input=prompt, cwd=session, capture_output=True, text=True, timeout=1200, env=env)
     if proc.returncode != 0:
-        raise RuntimeError(f"claude exited {proc.returncode}: {proc.stderr.strip()[:500] or proc.stdout[:500]}")
+        raise RuntimeError(f"claude exited {proc.returncode}: {_claude_error(proc)}")
     envelope = json.loads(proc.stdout)
     if envelope.get("is_error"):
         raise RuntimeError(f"claude error: {envelope.get('result')}")
     return _finish(envelope.get("result", ""), shots)
 
 
+def failure_notice(error: Exception) -> str:
+    """What the reader sees on top of the doc when the AI step failed: why, and what to do about it."""
+    reason = str(error).strip()
+    login = re.search(r"authenticat|oauth|log ?in\b|logged in|api key|unauthorized|\b401\b", reason, re.I)
+    fix = ("Your AI login has expired: run `claude auth login` in Terminal (`codex login` for Codex), then"
+           if login else "To try again,")
+    return ("The AI write-up failed, so this is a raw version: everything you said is here, but not sorted into "
+            f"feedback points. {fix} choose Regenerate in the Feedback Capture menu. Reason: {reason[:300]}")
+
+
 def without_ai(segments: list[dict], shots: "list[Shot]") -> dict:
-    """One item per click/marker with whatever was said around it."""
+    """Everything that was said, one item per stretch of talking, each with the screenshots taken during it."""
+    groups: list[list[dict]] = []
+    for seg in segments:
+        if groups and seg["start"] - groups[-1][-1]["end"] <= 2.0 and sum(len(x["text"]) for x in groups[-1]) <= 450:
+            groups[-1].append(seg)
+        else:
+            groups.append([seg])
+
+    images: list[list[str]] = [[] for _ in groups]
     items = []
-    anchors = [s for s in shots if s.kind in {"click", "right_click", "marker"}] or shots
-    for s in anchors:
-        said = " ".join(s.near_text).strip()
-        if not said and s.kind != "marker":
-            continue
-        items.append({
-            "title": (said.split(".")[0][:80] or "Marked moment"),
-            "page": s.url or s.title or "",
-            "quote": said, "issue": said, "time": s.t, "images": [s.id],
-        })
-    if not items and segments:
-        items.append({"title": "Notes", "page": "", "quote": " ".join(x["text"] for x in segments),
-                      "issue": " ".join(x["text"] for x in segments), "time": 0, "images": []})
+    for s in shots:
+        gap, k = min(((max(g[0]["start"] - s.t, s.t - g[-1]["end"], 0), k) for k, g in enumerate(groups)),
+                     default=(float("inf"), -1))
+        if gap <= 4 and (s.kind == "marker" or len(images[k]) < 3):
+            images[k].append(s.id)
+        elif gap > 4 and s.kind == "marker":
+            items.append({"title": "Marked moment", "page": s.url or s.title or "", "quote": "", "issue": "",
+                          "time": s.t, "images": [s.id]})
+
+    by_id = {s.id: s for s in shots}
+    for g, ids in zip(groups, images):
+        said = " ".join(x["text"].strip() for x in g)
+        title = re.split(r"(?<=[.?!])\s", said)[0].rstrip(".")
+        page = next((by_id[i].url or by_id[i].title for i in ids if by_id[i].url or by_id[i].title), "")
+        items.append({"title": title if len(title) <= 80 else title[:80].rsplit(" ", 1)[0] + "…",
+                      "page": page, "quote": said, "issue": said, "time": g[0]["start"], "images": ids})
+    items.sort(key=lambda it: it["time"])
     return {"title": "Feedback session", "items": items}

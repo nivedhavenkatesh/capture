@@ -7,6 +7,9 @@ from pathlib import Path
 import numpy as np
 
 MODEL = "mlx-community/whisper-large-v3-turbo"
+# Invented text scores about -3.5 to -5.7; quiet real speech stays above -1. (Whisper's own
+# hallucination_silence_threshold is not used: it also drops real speech next to a long pause.)
+MIN_LOGPROB = -1.5
 
 
 def load_wav(path: Path) -> np.ndarray:
@@ -43,6 +46,8 @@ def clean_segments(raw: list[dict], duration: float) -> list[dict]:
         if not text or s["start"] >= duration:
             continue
         if s.get("no_speech_prob", 0) > 0.6 and s.get("avg_logprob", 0) < -0.7:
+            continue
+        if s.get("avg_logprob", 0) < MIN_LOGPROB:   # text invented over silence or noise
             continue
         if s.get("compression_ratio", 0) > 2.4:   # "the the the the…"
             continue
@@ -81,7 +86,6 @@ def transcribe(session: Path, force: bool = False) -> list[dict]:
                 language="en",
                 condition_on_previous_text=False,   # stops one bad guess snowballing
                 word_timestamps=True,
-                hallucination_silence_threshold=2.0,  # skip text invented over long silences
                 verbose=None,
             )
             segments = clean_segments(result.get("segments", []), duration)
